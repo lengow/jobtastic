@@ -1,12 +1,12 @@
 import string
 import random
 
-from django.utils import six
+import six
 
 from jobtastic import JobtasticTask
 
 if six.PY3:
-    per_character_factor = 4  # py3 unicode characters take less memory
+    per_character_factor = 10  # Ensure we allocate enough memory
 else:
     per_character_factor = 1
 leaky_global = []

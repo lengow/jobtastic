@@ -1,0 +1,95 @@
+[tool.poetry]
+name = "jobtastic"
+version = "2.0.0"
+description = "Celery tasks plus more awesome"
+authors = ["Policy Stat <engineering@policystat.com>"]
+readme = "README.md"
+license = "MIT"
+homepage = "https://github.com/PolicyStat/jobtastic"
+repository = "https://github.com/PolicyStat/jobtastic"
+keywords = ["celery", "tasks", "progress", "caching"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Framework :: Celery",
+]
+
+[tool.poetry.dependencies]
+python = ">=3.10,<4.0"
+celery = ">=3.1,<6.0"
+psutil = "*"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^9.0"
+pytest-django = "^4.11"
+pytest-cov = "^6.0"
+ruff = "^0.8"
+mypy = "^1.14"
+tox = "^4.0"
+mock = "*"
+django = ">=3.2"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "testproj.settings"
+python_files = ["tests.py", "test_*.py", "*_tests.py"]
+pythonpath = [".", "test_projects/django"]
+testpaths = ["jobtastic/tests", "test_projects"]
+addopts = "--cov=jobtastic --cov-report=term-missing --cov-report=html --cov-branch"
+
+[tool.coverage.run]
+source = ["jobtastic"]
+omit = ["*/tests/*", "*/migrations/*"]
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+skip_covered = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",  # line too long (handled by formatter)
+    "B008",  # do not perform function calls in argument defaults
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["jobtastic"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false  # Start permissive for legacy code
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "kombu.*", "psutil.*", "mock.*"]
+ignore_missing_imports = true

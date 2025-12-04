@@ -1,6 +1,6 @@
-import six
-import mock
+from unittest import mock
 
+import six
 from celery.result import AsyncResult
 from celery.states import SUCCESS
 from django.test import TestCase
@@ -41,7 +41,7 @@ def task_status_is_progress(self, **kwargs):
 
 class ProgressTestCase(TestCase):
     def setUp(self):
-        self.task = ProgressTask
+        self.task = ProgressTask._get_instance()
 
     def test_sanity(self):
         # The task actually runs

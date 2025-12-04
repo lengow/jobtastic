@@ -1,6 +1,7 @@
 from contextlib import contextmanager
+from unittest import mock
+
 import celery
-import mock
 
 
 @contextmanager

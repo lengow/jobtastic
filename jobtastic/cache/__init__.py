@@ -1,6 +1,10 @@
-from celery.backends import get_backend_by_url
+from celery.app.backends import by_url
 from celery.backends.cache import CacheBackend
-from celery.backends.redis import RedisBackend
+
+try:
+    from celery.backends.redis import RedisBackend
+except ImportError:
+    RedisBackend = None
 from .base import BaseCache, WrappedCache
 
 CACHES = []
@@ -56,8 +60,8 @@ def get_cache(app):
 
     if 'Werkzeug' in CACHES:
         if jobtastic_cache_setting:
-            backend, url = get_backend_by_url(jobtastic_cache_setting)
-            backend = backend(app=app, url=url)
+            backend_cls = by_url(jobtastic_cache_setting)
+            backend = backend_cls(app=app, url=jobtastic_cache_setting)
         else:
             backend = app.backend
 

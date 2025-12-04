@@ -1,14 +1,12 @@
-from __future__ import print_function
 import os
+from unittest import mock
 
-import mock
-
-
-from celery import states
 from celery._state import get_current_app
+from celery.states import FAILURE, SUCCESS
+from django.test import TestCase
+
 # eager_tasks was removed in celery 3.1
 from jobtastic import JobtasticTask
-from django.test import TestCase
 
 try:
     from kombu.transport.pyamqp import (
@@ -87,7 +85,7 @@ class BrokenBrokerTestCase(TestCase):
         # BROKER_URL
         del self.app.amqp
 
-        self.task = ParrotTask
+        self.task = ParrotTask._get_instance()
 
     def tearDown(self):
         del self.app.amqp
@@ -98,7 +96,7 @@ class BrokenBrokerTestCase(TestCase):
     def test_sanity(self):
         try:
             result = self.task.delay()
-        except IOError:
+        except OSError:
             pass  # Celery 3
         except KeyError:
             pass  # Celery 2.5
@@ -112,24 +110,24 @@ class BrokenBrokerTestCase(TestCase):
         # properly handled
         with basic_publish_connection_error_patch:
             async_task = self.task.async_or_fail(kwargs={"result": 1})
-        self.assertEqual(async_task.status, states.FAILURE)
+        self.assertEqual(async_task.status, FAILURE)
 
     @error_if_calculate_result_patch
     def test_async_or_fail_bad_channel(self, mock_calculate_result):
         with basic_publish_channel_error_patch:
             async_task = self.task.async_or_fail(kwargs={"result": 1})
-        self.assertEqual(async_task.status, states.FAILURE)
+        self.assertEqual(async_task.status, FAILURE)
 
     def test_async_or_eager_bad_connection(self):
         with basic_publish_connection_error_patch:
             async_task = self.task.async_or_eager(kwargs={"result": 27})
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 27)
 
     def test_async_or_eager_bad_channel(self):
         with basic_publish_channel_error_patch:
             async_task = self.task.async_or_eager(kwargs={"result": 27})
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 27)
 
     @error_if_calculate_result_patch
@@ -138,13 +136,13 @@ class BrokenBrokerTestCase(TestCase):
         # properly handled
         with basic_publish_connection_error_patch:
             async_task = self.task.delay_or_fail(result=1)
-        self.assertEqual(async_task.status, states.FAILURE)
+        self.assertEqual(async_task.status, FAILURE)
 
     @error_if_calculate_result_patch
     def test_delay_or_fail_bad_channel(self, mock_calculate_result):
         with basic_publish_channel_error_patch:
             async_task = self.task.delay_or_fail(result=1)
-        self.assertEqual(async_task.status, states.FAILURE)
+        self.assertEqual(async_task.status, FAILURE)
 
     def test_delay_or_run_bad_connection(self):
         with basic_publish_connection_error_patch:
@@ -161,13 +159,13 @@ class BrokenBrokerTestCase(TestCase):
     def test_delay_or_eager_bad_connection(self):
         with basic_publish_connection_error_patch:
             async_task = self.task.delay_or_eager(result=27)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 27)
 
     def test_delay_or_eager_bad_channel(self):
         with basic_publish_channel_error_patch:
             async_task = self.task.delay_or_eager(result=27)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 27)
 
 
@@ -181,20 +179,20 @@ calculate_result_returns_one_patch = mock.patch.object(
 
 class WorkingBrokerTestCase(TestCase):
     def setUp(self):
-        self.task = ParrotTask
+        self.task = ParrotTask._get_instance()
 
     def test_sanity(self):
         # The task actually runs
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.delay(result=1)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
     @calculate_result_returns_one_patch
     def test_async_or_fail_runs(self, mock_calculate_result):
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.async_or_fail(kwargs={"result": 1})
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
         self.assertEqual(mock_calculate_result.call_count, 1)
@@ -203,7 +201,7 @@ class WorkingBrokerTestCase(TestCase):
     def test_async_or_eager_runs(self, mock_calculate_result):
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.async_or_eager(kwargs={"result": 1})
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
         self.assertEqual(mock_calculate_result.call_count, 1)
@@ -212,7 +210,7 @@ class WorkingBrokerTestCase(TestCase):
     def test_delay_or_fail_runs(self, mock_calculate_result):
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.delay_or_fail(result=1)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
         self.assertEqual(mock_calculate_result.call_count, 1)
@@ -221,7 +219,7 @@ class WorkingBrokerTestCase(TestCase):
     def test_delay_or_run_runs(self, mock_calculate_result):
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task, _ = self.task.delay_or_run(result=1)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
         self.assertEqual(mock_calculate_result.call_count, 1)
@@ -230,7 +228,7 @@ class WorkingBrokerTestCase(TestCase):
     def test_delay_or_eager_runs(self, mock_calculate_result):
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.delay_or_eager(result=1)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
         self.assertEqual(mock_calculate_result.call_count, 1)

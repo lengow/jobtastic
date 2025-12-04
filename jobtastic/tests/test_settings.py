@@ -1,13 +1,18 @@
-from __future__ import print_function
-import mock
+from unittest import mock, skipIf
+
 import django
-from unittest import skipIf
-from celery import Celery, states
+from celery import Celery
 from celery.backends.cache import DummyClient
+from celery.states import PENDING, SUCCESS
 from django.conf import settings
 from django.test import TestCase
+
 from jobtastic.task import JobtasticTask
-from werkzeug.contrib.cache import MemcachedCache
+
+try:
+    from werkzeug.contrib.cache import MemcachedCache
+except ImportError:
+    MemcachedCache = None
 try:
     from django.core.cache import caches
 except ImportError:
@@ -42,7 +47,7 @@ class DjangoSettingsTestCase(TestCase):
             def calculate_result(self, result, **kwargs):
                 return result
 
-        self.task = ParrotTask
+        self.task = ParrotTask._get_instance()
         self.kwargs = {'result': 42}
         self.key = self.task._get_cache_key(**self.kwargs)
 
@@ -50,7 +55,7 @@ class DjangoSettingsTestCase(TestCase):
         # The task actually runs
         with self.settings(CELERY_ALWAYS_EAGER=True):
             async_task = self.task.delay(result=1)
-        self.assertEqual(async_task.status, states.SUCCESS)
+        self.assertEqual(async_task.status, SUCCESS)
         self.assertEqual(async_task.result, 1)
 
     def test_default_django_cache(self):
@@ -60,7 +65,7 @@ class DjangoSettingsTestCase(TestCase):
             self.task.bind(app)
             app.finalize()
             async_task = self.task.delay(**self.kwargs)
-            self.assertEqual(async_task.status, states.PENDING)
+            self.assertEqual(async_task.status, PENDING)
             self.assertTrue('herd:%s' % self.key in caches['default'])
 
     def test_custom_django_cache(self):
@@ -80,10 +85,11 @@ class DjangoSettingsTestCase(TestCase):
             self.task.bind(app)
             app.finalize()
             async_task = self.task.delay(**self.kwargs)
-            self.assertEqual(async_task.status, states.PENDING)
+            self.assertEqual(async_task.status, PENDING)
             self.assertTrue('herd:%s' % self.key in caches['shared'])
             self.assertTrue('herd:%s' % self.key not in caches['default'])
 
+    @skipIf(MemcachedCache is None, "Werkzeug contrib cache not available")
     @mock.patch('jobtastic.cache.CACHES', ['Werkzeug'])
     @mock.patch.object(DummyClient, 'add', add, create=True)
     def test_default_werkzeug_cache(self):

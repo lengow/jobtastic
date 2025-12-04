@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 
 
-class BaseCache(object):
+class BaseCache:
     """
     A base class that defines the interface required for a JobTastic cache.
 

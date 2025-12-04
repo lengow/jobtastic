@@ -4,33 +4,63 @@ Celery base task aimed at longish-running jobs that return a result.
 ``JobtasticTask`` adds thundering herd avoidance, result caching, progress
 reporting, error fallback and JSON encoding of results.
 """
-from __future__ import division
 
 import logging
-import time
 import os
 import sys
+import time
 import warnings
 from hashlib import md5
 
 import psutil
-
 from billiard.einfo import ExceptionInfo
-try:  # Celery 4
-    from celery.local import class_property
-except ImportError:  # Celery 3
-    from celery.five import class_property
+
+# Celery version compatibility
+from celery import VERSION as CELERY_VERSION
+
+# Task import - different paths in different versions
+try:
+    from celery import Task  # Celery 5+
+except ImportError:
+    from celery.task import Task  # Celery 3/4
+
 from celery.states import PENDING, SUCCESS
-from celery.task import Task
 from celery.utils import gen_unique_id
+from celery.utils.log import get_task_logger
+
 from jobtastic.cache import get_cache
 from jobtastic.states import PROGRESS  # NOQA
 
-get_task_logger = None
+# LocalStack for request_stack (Celery 5+)
 try:
-    from celery.utils.log import get_task_logger
+    from celery.utils.threads import LocalStack
 except ImportError:
-    pass  # get_task_logger is new in Celery 3.X
+    LocalStack = None
+
+# class_property - different locations in different versions
+try:
+    from celery.local import class_property  # Celery 4
+except ImportError:
+    try:
+        from celery.five import class_property  # Celery 3
+    except ImportError:
+        # Celery 5 - implement locally
+        class class_property:
+            def __init__(self, getter=None, setter=None):
+                if getter is not None and not isinstance(getter, classmethod):
+                    getter = classmethod(getter)
+                if setter is not None and not isinstance(setter, classmethod):
+                    setter = classmethod(setter)
+                self.__get = getter
+                self.__set = setter
+
+            def __get__(self, instance, owner):
+                return self.__get.__get__(instance, owner)()
+
+            def __set__(self, instance, value):
+                if not self.__set:
+                    raise AttributeError("can't set attribute")
+                return self.__set.__get__(instance, value)(value)
 
 
 class JobtasticTask(Task):
@@ -87,34 +117,59 @@ class JobtasticTask(Task):
     _cache = None
 
     @classmethod
-    def async_or_eager(self, **options):
-        """
-        Attempt to call self.apply_async, or if that fails because of a problem
-        with the broker, run the task eagerly and return an EagerResult.
-        """
-        args = options.pop("args", None)
-        kwargs = options.pop("kwargs", None)
-        possible_broker_errors = self._get_possible_broker_errors_tuple()
-        try:
-            return self.apply_async(args, kwargs, **options)
-        except possible_broker_errors:
-            return self.apply(args, kwargs, **options)
+    def _get_instance(cls):
+        """Get a properly initialized task instance (Celery 5+ compatibility)"""
+        instance = cls()
+        if not instance.app:
+            instance.bind(cls.app)
+        # Celery 5+ needs request_stack initialization
+        if LocalStack and getattr(instance, 'request_stack', None) is None:
+            instance.request_stack = LocalStack()
+        # Ensure task has a name (required for Celery 5 registration)
+        if not instance.name:
+            instance.name = f'{cls.__module__}.{cls.__name__}'
+        # Auto-register task in Celery 5+
+        if CELERY_VERSION[0] >= 5:
+            try:
+                instance.app.tasks.register(instance)
+            except Exception:
+                # Already registered or registration not possible
+                pass
+        return instance
 
     @classmethod
-    def async_or_fail(self, **options):
+    def async_or_eager(cls, **options):
         """
-        Attempt to call self.apply_async, but if that fails with an exception,
+        Attempt to call apply_async, or if that fails because of a problem
+        with the broker, convert this into an eager execute.
+        """
+        args = options.pop("args", ())
+        kwargs = options.pop("kwargs", {})
+        possible_broker_errors = cls._get_possible_broker_errors_tuple()
+        try:
+            return cls.apply_async(args, kwargs, **options)
+        except possible_broker_errors:
+            # For Celery 5+, need to use instance
+            if CELERY_VERSION[0] >= 5:
+                return cls._get_instance().apply(args, kwargs, **options)
+            else:
+                return cls.apply(args, kwargs, **options)
+
+    @classmethod
+    def async_or_fail(cls, **options):
+        """
+        Attempt to call apply_async, but if that fails with an exception,
         we fake the task completion using the exception as the result. This
         allows us to seamlessly handle errors on task creation the same way we
-        handle errors when a task runs, simplifying the user interface.
+        handle errors during task execution.
         """
-        args = options.pop("args", None)
-        kwargs = options.pop("kwargs", None)
-        possible_broker_errors = self._get_possible_broker_errors_tuple()
+        args = options.pop("args", ())
+        kwargs = options.pop("kwargs", {})
+        possible_broker_errors = cls._get_possible_broker_errors_tuple()
         try:
-            return self.apply_async(args, kwargs, **options)
+            return cls.apply_async(args, kwargs, **options)
         except possible_broker_errors as e:
-            return self.simulate_async_error(e)
+            return cls.simulate_async_error(e)
 
     @classmethod
     def delay_or_eager(self, *args, **kwargs):
@@ -141,7 +196,11 @@ class JobtasticTask(Task):
             result = self.apply_async(args=args, kwargs=kwargs)
             required_fallback = False
         except possible_broker_errors:
-            result = self().run(*args, **kwargs)
+            # For Celery 5+, need instance
+            if CELERY_VERSION[0] >= 5:
+                result = self._get_instance().run(*args, **kwargs)
+            else:
+                result = self().run(*args, **kwargs)
             required_fallback = True
         return result, required_fallback
 
@@ -184,7 +243,11 @@ class JobtasticTask(Task):
         the user can also handle this error.
         """
         task_id = gen_unique_id()
-        async_result = self.AsyncResult(task_id)
+        # Use app.AsyncResult for Celery 5+, self.AsyncResult for older versions
+        if CELERY_VERSION[0] >= 5:
+            async_result = self.app.AsyncResult(task_id)
+        else:
+            async_result = self.AsyncResult(task_id)
         einfo = ExceptionInfo(sys.exc_info())
 
         async_result.backend.mark_as_failure(
@@ -196,7 +259,7 @@ class JobtasticTask(Task):
         return async_result
 
     @classmethod
-    def apply_async(self, args, kwargs, **options):
+    def apply_async(cls, args=None, kwargs=None, **options):
         """
         Put this task on the Celery queue as a singleton. Only one of this type
         of task with its distinguishing args/kwargs will be allowed on the
@@ -204,7 +267,24 @@ class JobtasticTask(Task):
         still running will just latch on to the results of the running task by
         synchronizing the task uuid. Additionally, identical task calls will
         return those results for the next ``cache_duration`` seconds.
+        
+        This method works as both classmethod (Celery 3/4) and instance method (Celery 5).
         """
+        # For Celery 5+, if called as instance method, use self
+        if not isinstance(cls, type):
+            # Called as instance method (self is actually the instance)
+            self = cls
+            cls = self.__class__
+        else:
+            # Called as classmethod (Celery 3/4) -need instance
+            self = cls._get_instance() if CELERY_VERSION[0] >= 5 else cls
+
+        # Ensure args/kwargs are not None
+        if args is None:
+            args = ()
+        if kwargs is None:
+            kwargs = {}
+
         self._validate_required_class_vars()
 
         cache_key = self._get_cache_key(**kwargs)
@@ -216,13 +296,20 @@ class JobtasticTask(Task):
             # did the work
             logging.info(
                 'Found existing cached and completed task: %s', task_id)
-            return self.AsyncResult(task_id)
+            # Use app.AsyncResult for Celery 5+, self.AsyncResult for older versions
+            if CELERY_VERSION[0] >= 5:
+                return self.app.AsyncResult(task_id)
+            else:
+                return self.AsyncResult(task_id)
 
         # Check for an in-progress equivalent task to avoid duplicating work
         task_id = self.cache.get('herd:%s' % cache_key)
         if task_id:
             logging.info('Found existing in-progress task: %s', task_id)
-            return self.AsyncResult(task_id)
+            if CELERY_VERSION[0] >= 5:
+                return self.app.AsyncResult(task_id)
+            else:
+                return self.AsyncResult(task_id)
 
         # It's not cached and it's not already running. Use an atomic lock to
         # start the task, ensuring there isn't a race condition that could
@@ -311,11 +398,7 @@ class JobtasticTask(Task):
             })
 
     def run(self, *args, **kwargs):
-        if get_task_logger:
-            self.logger = get_task_logger(self.__class__.__name__)
-        else:
-            # Celery 2.X fallback
-            self.logger = self.get_logger(**kwargs)
+        self.logger = get_task_logger(self.__class__.__name__)
         self.logger.info("Starting %s", self.__class__.__name__)
 
         self.cache_key = self._get_cache_key(**kwargs)
@@ -369,10 +452,10 @@ class JobtasticTask(Task):
         return task_result
 
     def calculate_result(self, *args, **kwargs):
-        raise NotImplementedError((
+        raise NotImplementedError(
             "Tasks using JobtasticTask must implement "
             "their own calculate_result"
-        ))
+        )
 
     @classmethod
     def _validate_required_class_vars(self):

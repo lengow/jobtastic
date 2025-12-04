@@ -8,11 +8,7 @@ warnings.filterwarnings(
     category=DeprecationWarning,
     module=r'django\.core\.management',
 )
-warnings.filterwarnings(
-    'ignore',
-    category=DeprecationWarning,
-    module=r'django_nose\.management\.commands\.test',
-)
+
 
 here = os.path.abspath(os.path.dirname(__file__))
 
@@ -44,7 +40,6 @@ INSTALLED_APPS = (
     'django.contrib.sites',
     'testproj.someapp',
     'jobtastic',
-    'django_nose',
 )
 try:
     import djcelery
@@ -52,11 +47,7 @@ try:
 except ImportError:
     pass
 
-NOSE_ARGS = [
-    os.path.join(here, os.pardir, os.pardir, os.pardir, 'jobtastic', 'tests'),
-    os.environ.get("NOSE_VERBOSE") and "--verbose" or "",
-]
-TEST_RUNNER = 'django_nose.NoseTestSuiteRunner'
+
 
 # Celery Configuration
 BROKER_URL = 'memory://'
