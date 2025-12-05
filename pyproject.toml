@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "jobtastic"
-version = "2.0.0"
+version = "2.2.0"
 description = "Celery tasks plus more awesome"
 authors = ["Policy Stat <engineering@policystat.com>"]
 readme = "README.md"
@@ -42,7 +42,7 @@ build-backend = "poetry.core.masonry.api"
 DJANGO_SETTINGS_MODULE = "testproj.settings"
 python_files = ["tests.py", "test_*.py", "*_tests.py"]
 pythonpath = [".", "test_projects/django"]
-testpaths = ["jobtastic/tests", "test_projects"]
+testpaths = ["tests", "test_projects"]
 addopts = "--cov=jobtastic --cov-report=term-missing --cov-report=html --cov-branch"
 
 [tool.coverage.run]
