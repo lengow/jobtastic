@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from jobtastic import JobtasticTask
 from jobtastic.states import PROGRESS
-from jobtastic.tests import allow_checking_status_for_eager
+from tests import allow_checking_status_for_eager
 
 
 class ProgressTask(JobtasticTask):
